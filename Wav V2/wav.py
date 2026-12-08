@@ -5,13 +5,14 @@ import wave
 import tempfile
 import numpy as np
 from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QColor, QDoubleValidator
+from PyQt6.QtGui import QColor, QDoubleValidator, QIcon
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QPushButton, QVBoxLayout,
     QHBoxLayout, QWidget, QCheckBox, QListWidget, QListWidgetItem,
     QFileDialog, QMessageBox, QLabel, QSlider, QLineEdit
 )
+
 import pyqtgraph as pg
 from wavTool import wavTool
 
@@ -32,6 +33,9 @@ class wavWindow(QMainWindow):
         self.mediaPlayer.playbackStateChanged.connect(self.onPlaybackStateChanged)
 
         self.setWindowTitle("Wav Decoder (PyQtGraph)")
+        logoPath = getResourcePath("Logo.png")
+        if os.path.exists(logoPath):
+            self.setWindowIcon(QIcon(logoPath)) # or app.setWindowIcon(QIcon(logoPath))
         self.resize(1100, 650)
 
         mainWidget = QWidget()
@@ -184,10 +188,11 @@ class wavWindow(QMainWindow):
         return playbackLayout
 
     def selectFolder(self):
+        startDir = self.testsDir if (self.testsDir and os.path.isdir(self.testsDir)) else os.getcwd()
         selectedDir = QFileDialog.getExistingDirectory(
             self,
             "Select Directory",
-            self.testsDir
+            startDir
         )
 
         if selectedDir:
@@ -247,18 +252,32 @@ class wavWindow(QMainWindow):
         return sliderLayout
 
     def getTestsDirectory(self) -> str:
-        v2Dir = os.path.dirname(os.path.abspath(__file__))
-        return os.path.abspath(os.path.join(v2Dir, "..", "Tests"))
+        if getattr(sys, 'frozen', False):
+            appDir = os.path.dirname(os.path.abspath(sys.executable))
+        else:
+            appDir = os.path.dirname(os.path.abspath(__file__))
+
+        defaultTestsDir = os.path.abspath(os.path.join(appDir, "..", "Tests"))
+        if os.path.isdir(defaultTestsDir):
+            return defaultTestsDir
+
+        # Fallback to the app directory if ../Tests is not found
+        return appDir
 
     def loadTestFolders(self):
         self.testListWidget.clear()
         testsDir = self.testsDir
 
-        if not os.path.exists(testsDir):
+        if not testsDir or not os.path.isdir(testsDir):
             return
-        
+
         folders = []
-        for entry in os.listdir(testsDir):
+        try:
+            entries = os.listdir(testsDir)
+        except OSError:
+            return
+
+        for entry in entries:
             fullPath = os.path.join(testsDir, entry)
             if os.path.isdir(fullPath):
                 match = re.match(r"^T(\d+)$", entry)
@@ -279,10 +298,11 @@ class wavWindow(QMainWindow):
                     item.setBackground(QColor("#A8E6CF"))
                 else:
                     item.setBackground(QColor("#FF8B94"))
-
             except Exception:
                 item.setBackground(QColor("#FFB347"))
             self.testListWidget.addItem(item)
+
+    
 
     def onTestSelected(self, item):
         folderName = item.text()
@@ -575,7 +595,7 @@ class wavWindow(QMainWindow):
                 slicedData = data[maskSignal]
                 if len(slicedData) > 0:
                     freqs, dbFS = self.currentWav.fft(slicedData)
-                    # Avoid log(0) for pyqtgraph log scale plotting
+
                     validMask = freqs > 0
                     self.fftCurve.setData(freqs[validMask], dbFS[validMask])
                 else:
@@ -594,11 +614,11 @@ class wavWindow(QMainWindow):
 
         fileName = f"{self.currentWav.testName}"
 
-        if self.cbShowDb.isChecked and self.cbShowFft.isChecked:
+        if self.cbShowDb.isChecked() and self.cbShowFft.isChecked():
             fileName += "_comboplot"
-        elif self.cbShowFft.isChecked:
+        elif self.cbShowFft.isChecked():
             fileName += "_freqplot"
-        elif self.cbShowDb.isChecked:
+        elif self.cbShowDb.isChecked():
             fileName += "_dbplot"
         fileName += ".png"
         
@@ -620,8 +640,15 @@ class wavWindow(QMainWindow):
 
         super().closeEvent(event)
 
+def getResourcePath(relativePath: str) -> str:
+    basePath = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(basePath, relativePath)
+
 if __name__ == "__main__":
     app = QApplication(sys.argv)
+    logoPath = getResourcePath("Logo.png")
+    if os.path.exists(logoPath):
+        app.setWindowIcon(QIcon(logoPath))
     win = wavWindow()
     win.show()
     sys.exit(app.exec())
